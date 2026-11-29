@@ -1,6 +1,28 @@
 /* Ablauf, Ortssuche, Karte und Senden.
    Auswahllisten stehen in data.js, Kartenumrisse in geo.js, Orte und PLZ in places.js (wird nachgeladen). */
 const FORM_ENDPOINT = 'https://alarm-form.haas-c79.workers.dev';
+const TURNSTILE_SITEKEY = '0x4AAAAAAGYPrrr8IaEh_WkC';
+
+// Turnstile wird erst gestartet, wenn der E-Mail-Schritt sichtbar ist (im versteckten Schritt liefert es kein Token).
+let tsWidget = null, tsWanted = false;
+function renderTurnstile() {
+  tsWanted = true;
+  if (tsWidget !== null || !window.turnstile) return;
+  tsWidget = window.turnstile.render('#ts', {
+    sitekey: TURNSTILE_SITEKEY, size: 'flexible', appearance: 'interaction-only', language: 'de'
+  });
+}
+window.onTurnstileLoad = () => { if (tsWanted) renderTurnstile(); };
+async function turnstileToken(maxMs = 8000) {
+  if (!window.turnstile || tsWidget === null) return '';
+  const end = Date.now() + maxMs;
+  let t = window.turnstile.getResponse(tsWidget);
+  while (!t && Date.now() < end) {
+    await new Promise(r => setTimeout(r, 250));
+    t = window.turnstile.getResponse(tsWidget);
+  }
+  return t || '';
+}
 
 (() => {
   const { DETAILS, SIZES, KM, CITIES } = window.DATA;
@@ -40,7 +62,7 @@ const FORM_ENDPOINT = 'https://alarm-form.haas-c79.workers.dev';
     go.textContent = GO_LABEL[id] || 'Weiter';
     say('');
     if (id !== 'intro') loadPlaces();
-    if (id === 'email') { fillSummary($('summary'), true); checkTypo(); }
+    if (id === 'email') { fillSummary($('summary'), true); checkTypo(); renderTurnstile(); }
     refresh();
     window.scrollTo(0, 0);
     const field = s.querySelector('[data-autofocus]');
@@ -615,6 +637,7 @@ const FORM_ENDPOINT = 'https://alarm-form.haas-c79.workers.dev';
       if (!isOther()) delete data.leistung_andere;
       if (isOther() || !detailOther()) delete data.leistung_detail_andere;
       if (!km()) { data.standort = data.standort || 'ganz DACH'; }
+      data['cf-turnstile-response'] = await turnstileToken();
       if (!data['cf-turnstile-response']) {
         say('Die Sicherheitsprüfung läuft noch. Warte einen Moment und versuch es dann noch einmal.');
         go.textContent = GO_LABEL.email;
@@ -631,7 +654,7 @@ const FORM_ENDPOINT = 'https://alarm-form.haas-c79.workers.dev';
       fillSummary($('summary-done'), false);
       show(last, 'fwd');
     } catch (_) {
-      if (window.turnstile) window.turnstile.reset();
+      if (window.turnstile && tsWidget !== null) window.turnstile.reset(tsWidget);
       say(navigator.onLine === false
         ? 'Du bist gerade offline. Prüf deine Internetverbindung und versuch es noch einmal.'
         : 'Das hat nicht geklappt. Versuch es bitte gleich noch einmal.');
