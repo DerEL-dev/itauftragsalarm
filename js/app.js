@@ -615,6 +615,11 @@ const FORM_ENDPOINT = 'https://alarm-form.haas-c79.workers.dev';
       if (!isOther()) delete data.leistung_andere;
       if (isOther() || !detailOther()) delete data.leistung_detail_andere;
       if (!km()) { data.standort = data.standort || 'ganz DACH'; }
+      if (!data['cf-turnstile-response']) {
+        say('Die Sicherheitsprüfung läuft noch. Warte einen Moment und versuch es dann noch einmal.');
+        go.textContent = GO_LABEL.email;
+        return;
+      }
       const r = await fetch(FORM_ENDPOINT, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -626,6 +631,7 @@ const FORM_ENDPOINT = 'https://alarm-form.haas-c79.workers.dev';
       fillSummary($('summary-done'), false);
       show(last, 'fwd');
     } catch (_) {
+      if (window.turnstile) window.turnstile.reset();
       say(navigator.onLine === false
         ? 'Du bist gerade offline. Prüf deine Internetverbindung und versuch es noch einmal.'
         : 'Das hat nicht geklappt. Versuch es bitte gleich noch einmal.');
